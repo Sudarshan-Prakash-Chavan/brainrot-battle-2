@@ -1,0 +1,201 @@
+(() => {
+  "use strict";
+  const cfg = window.BRAINROT_CONFIG || {};
+  const $ = id => document.getElementById(id);
+  const screens = ["home","lobby","game","results"];
+  let sb, userId, profile, room, players=[], channel, currentQuestion=-1, timerHandle, seconds=15, answered=false, toastHandle;
+  const isConfigured = () => cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR-PROJECT") && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE");
+  function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");clearTimeout(toastHandle);toastHandle=setTimeout(()=>el.classList.remove("show"),2800)}
+  function show(name){screens.forEach(s=>$("screen-"+s).classList.toggle("hidden",s!==name))}
+  function requireConfig(){if(!isConfigured()){toast("Add your Supabase URL and anon key in config.js first.");return false}return true}
+  async function init(){
+    $("show-create").onclick=()=>{ $("create-panel").classList.remove("hidden");$("join-panel").classList.add("hidden");$("nickname").focus() };
+    $("show-join").onclick=()=>{ $("join-panel").classList.remove("hidden");$("create-panel").classList.add("hidden");$("nickname").focus() };
+    $("create-room").onclick=createRoom; $("join-room").onclick=joinRoom;
+    $("copy-invite").onclick=copyInvite; $("start-game").onclick=startGame;
+    $("leave-room").onclick=leaveRoom; $("rematch").onclick=rematch;
+    $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
+    $("room-code-input").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6));
+    if(!requireConfig()) return;
+    if(!window.supabase?.createClient){toast("Could not load Supabase SDK. Check your internet connection.");return}
+    sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+    const {data,error}=await sb.auth.signInAnonymously();
+    if(error){toast("Supabase sign-in failed: "+error.message);return}
+    userId=data.user.id;
+    const params=new URLSearchParams(location.search);
+    const invite=params.get("room");
+    if(invite){$("room-code-input").value=invite.toUpperCase();$("join-panel").classList.remove("hidden")}
+  }
+  function readProfile(){
+    const nickname=$("nickname").value.trim().replace(/\s+/g," ");
+    if(nickname.length<2){toast("Choose a nickname with at least 2 characters.");return null}
+    return {nickname,generation:$("generation").value};
+  }
+  function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,"X")}
+  async function createRoom(){
+    if(!requireConfig()||!sb)return;
+    profile=readProfile();if(!profile)return;
+    $("create-room").disabled=true;
+    try{
+      let created=null;
+      for(let i=0;i<5&&!created;i++){
+        const code=makeCode();
+        const {data,error}=await sb.from("bb_rooms").insert({code,host_id:userId,status:"waiting",current_question:-1}).select().single();
+        if(!error)created=data;
+        else if(error.code!=="23505")throw error;
+      }
+      if(!created)throw new Error("Could not generate a unique room code. Try again.");
+      room=created;
+      await addPlayer();
+      await enterLobby();
+    }catch(e){toast(e.message)}finally{$("create-room").disabled=false}
+  }
+  async function joinRoom(){
+    if(!requireConfig()||!sb)return;
+    profile=readProfile();if(!profile)return;
+    const code=$("room-code-input").value.trim().toUpperCase();
+    if(code.length!==6){toast("Enter the 6-character room code.");return}
+    $("join-room").disabled=true;
+    try{
+      const {data,error}=await sb.from("bb_rooms").select("*").eq("code",code).maybeSingle();
+      if(error)throw error;if(!data)throw new Error("Room not found. Check the code.");
+      if(data.status!=="waiting")throw new Error("This battle has already started.");
+      room=data;
+      const {count}=await sb.from("bb_players").select("*",{count:"exact",head:true}).eq("room_id",room.id);
+      if(count>=12)throw new Error("This room is full (12 players max).");
+      await addPlayer();await enterLobby();
+    }catch(e){toast(e.message)}finally{$("join-room").disabled=false}
+  }
+  async function addPlayer(){
+    const {error}=await sb.from("bb_players").upsert({room_id:room.id,user_id:userId,nickname:profile.nickname,generation:profile.generation,score:0,joined_at:new Date().toISOString()},{onConflict:"room_id,user_id"});
+    if(error)throw error;
+  }
+  async function enterLobby(){
+    show("lobby");$("room-code").textContent=room.code;
+    if(channel)await sb.removeChannel(channel);
+    channel=sb.channel("room-"+room.id)
+      .on("postgres_changes",{event:"*",schema:"public",table:"bb_players",filter:"room_id=eq."+room.id},async()=>{await refreshPlayers();if(!$("screen-game").classList.contains("hidden"))await updateGameScores()})
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"bb_answers",filter:"room_id=eq."+room.id},async()=>{if(!$("screen-game").classList.contains("hidden"))await updateGameScores()})
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"bb_rooms",filter:"id=eq."+room.id},async payload=>{await handleRoomUpdate(payload);if(payload.new.status==="playing")startHostClock()})
+      .subscribe();
+    await refreshPlayers();
+    $("start-game").classList.toggle("hidden",room.host_id!==userId);
+    $("lobby-message").textContent=room.host_id===userId?"You're the host. Start when at least 2 players have joined.":"Waiting for the host to start the battle…";
+    if(room.status==="playing"){currentQuestion=room.current_question;renderQuestion();startHostClock()}
+  }
+  async function refreshPlayers(){
+    if(!room)return;
+    const {data,error}=await sb.from("bb_players").select("*").eq("room_id",room.id).order("joined_at");
+    if(error){console.error(error);return}players=data||[];
+    const render=(id,team)=>{const list=$(id);const members=players.filter(p=>p.generation===team);list.innerHTML=members.length?"":'<p class="empty">Waiting for players…</p>';members.forEach(p=>{const el=document.createElement("span");el.className="player-chip"+(p.user_id===userId?" me":"");el.textContent=(p.user_id===userId?"★ ":"")+p.nickname;list.appendChild(el)})};
+    render("genz-players","genz");render("mill-players","millennial");
+    $("genz-count").textContent=players.filter(p=>p.generation==="genz").length;
+    $("mill-count").textContent=players.filter(p=>p.generation==="millennial").length;
+    const spectators=players.filter(p=>p.generation==="spectator");
+    $("spectator-list").textContent=spectators.length?"👀 Spectators: "+spectators.map(p=>p.nickname).join(", "):"";
+    $("start-game").disabled=players.length<2;
+  }
+  async function copyInvite(){
+    const url=new URL(location.href);url.searchParams.set("room",room.code);
+    try{await navigator.clipboard.writeText(url.toString());toast("Invite link copied!")}catch{toast("Room code: "+room.code)}
+  }
+  async function startGame(){
+    if(room.host_id!==userId)return;
+    const {error}=await sb.from("bb_rooms").update({status:"playing",current_question:0,question_started_at:new Date().toISOString()}).eq("id",room.id).eq("status","waiting");
+    if(error)toast(error.message);
+  }
+  async function handleRoomUpdate(payload){
+    const next=payload.new;room={...room,...next};
+    if(next.status==="playing"){if(currentQuestion!==next.current_question){currentQuestion=next.current_question;if(currentQuestion>=0&&currentQuestion<10)renderQuestion();else if(currentQuestion>=10)showResults()}}
+    if(next.status==="finished")showResults();
+    if(next.status==="waiting"){clearInterval(timerHandle);currentQuestion=-1;show("lobby");await refreshPlayers()}
+  }
+  async function renderQuestion(){
+    clearInterval(timerHandle);answered=false;show("game");
+    $("round-label").textContent=`ROUND ${String(currentQuestion+1).padStart(2,"0")} / 10`;
+    $("question-progress").style.width=((currentQuestion+1)*10)+"%";
+    $("question-category").textContent="LOADING QUESTION";
+    $("question-text").textContent="Loading the next challenge…";
+    $("answer-grid").innerHTML="";$("answer-feedback").textContent="";
+    const {data:q,error}=await sb.rpc("bb_get_question",{p_room_id:room.id,p_question_index:currentQuestion});
+    if(error){toast("Could not load question: "+error.message);return}
+    $("question-category").textContent=q.category;$("question-text").textContent=q.prompt;
+    q.options.forEach((answer,index)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+index)+".  "+answer;b.onclick=()=>submitAnswer(index,b);$("answer-grid").appendChild(b)});
+    const started=new Date(room.question_started_at).getTime();
+    seconds=Math.max(0,15-Math.floor((Date.now()-started)/1000));
+    $("timer").textContent=seconds;
+    $("waiting-copy").textContent="Choose quickly. Your team needs you.";
+    await updateGameScores();
+    timerHandle=setInterval(()=>{seconds=Math.max(0,seconds-1);$("timer").textContent=seconds;if(seconds<=0){clearInterval(timerHandle);if(!answered)lockAnswers("Time's up!");}},1000);
+  }
+  async function submitAnswer(index,button){
+    if(answered)return;answered=true;clearInterval(timerHandle);
+    [...$("answer-grid").children].forEach(b=>b.disabled=true);
+    const {data,error}=await sb.rpc("bb_submit_answer",{p_room_id:room.id,p_question_index:currentQuestion,p_selected:index});
+    if(error){toast("Could not submit answer: "+error.message);return}
+    button.classList.add(data?.is_correct?"correct":"incorrect");
+    $("answer-feedback").textContent=data?.is_correct?`🔥 Correct! +${data.points} points`:"Not quite — next one!";
+    $("waiting-copy").textContent="Answer locked. Waiting for the next question…";
+    await updateGameScores();
+  }
+  function lockAnswers(message){answered=true;[...$("answer-grid").children].forEach(b=>b.disabled=true);$("answer-feedback").textContent=message;$("waiting-copy").textContent="Waiting for the next question…"}
+  async function updateGameScores(){
+    const {data,error}=await sb.from("bb_players").select("*").eq("room_id",room.id);
+    if(error)return;players=data||[];
+    const total=team=>players.filter(p=>p.generation===team).reduce((n,p)=>n+(p.score||0),0);
+    $("game-genz-score").textContent=total("genz");$("game-mill-score").textContent=total("millennial");
+    const mine=players.find(p=>p.user_id===userId);$("my-score").textContent=mine?.score||0;
+    const {count}=await sb.from("bb_answers").select("*",{count:"exact",head:true}).eq("room_id",room.id).eq("question_index",currentQuestion);
+    $("answer-count").textContent=(count||0)+" answered";
+  }
+  async function advanceQuestion(){
+    if(room.host_id!==userId)return;
+    const next=currentQuestion+1;
+    if(next>=10){
+      const {error}=await sb.from("bb_rooms").update({status:"finished",current_question:10}).eq("id",room.id);
+      if(error)toast(error.message);
+    }else{
+      const {error}=await sb.from("bb_rooms").update({current_question:next,question_started_at:new Date().toISOString()}).eq("id",room.id).eq("current_question",currentQuestion);
+      if(error)toast(error.message);
+    }
+  }
+  // Host drives the round clock; everyone else follows room updates.
+  function startHostClock(){
+    if(room.host_id!==userId)return;
+    clearInterval(timerHandle);
+    timerHandle=setInterval(async()=>{
+      const started=new Date(room.question_started_at).getTime();
+      if(Date.now()-started>=16000){clearInterval(timerHandle);await advanceQuestion()}
+    },500);
+  }
+  async function showResults(){
+    clearInterval(timerHandle);show("results");
+    const {data,error}=await sb.from("bb_players").select("*").eq("room_id",room.id).order("score",{ascending:false});
+    if(error){toast(error.message);return}players=data||[];
+    const score=team=>players.filter(p=>p.generation===team).reduce((n,p)=>n+(p.score||0),0);
+    const gz=score("genz"),mi=score("millennial");
+    $("final-genz-score").textContent=gz;$("final-mill-score").textContent=mi;
+    const winner=gz===mi?"IT'S A TIE!":gz>mi?"GEN Z WINS!":"MILLENNIALS WIN!";
+    $("winner-title").textContent=winner;$("winner-emoji").textContent=gz===mi?"🤝":"🏆";
+    $("winner-subtitle").textContent=gz===mi?"Nobody can claim the crown today.":"The group chat will never hear the end of this.";
+    const mvp=players[0];$("mvp-name").textContent=mvp?mvp.nickname:"No MVP";$("mvp-detail").textContent=mvp?`${mvp.score} points • ${mvp.generation==="genz"?"Gen Z":mvp.generation==="millennial"?"Millennial":"Spectator"}`:"";
+    $("final-players").innerHTML="";players.forEach((p,i)=>{const el=document.createElement("span");el.textContent=`${i+1}. ${p.nickname} — ${p.score}`;$("final-players").appendChild(el)});
+  }
+  async function rematch(){
+    if(room.host_id!==userId){toast("Ask the host to start a rematch.");return}
+    const {error}=await sb.rpc("bb_rematch",{p_room_id:room.id});
+    if(error)toast(error.message);
+  }
+  async function shareResult(){
+    const text=`🧠 BRAINROT BATTLE: ${$("winner-title").textContent}\nGen Z: ${$("final-genz-score").textContent} | Millennials: ${$("final-mill-score").textContent}\nCan you beat us? Room ${room.code}`;
+    if(navigator.share){try{await navigator.share({title:"Brainrot Battle",text,url:location.href})}catch{}}
+    else{try{await navigator.clipboard.writeText(text);toast("Results copied!")}catch{toast(text)}}
+  }
+  async function leaveRoom(){
+    clearInterval(timerHandle);
+    if(room&&sb){await sb.from("bb_players").delete().eq("room_id",room.id).eq("user_id",userId);if(channel)await sb.removeChannel(channel)}
+    room=null;players=[];channel=null;currentQuestion=-1;history.replaceState({}, "",location.pathname);show("home");
+  }
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&room&&room.status==="playing")updateGameScores()});
+  init();
+})();
