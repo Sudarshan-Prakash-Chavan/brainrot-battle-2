@@ -13,7 +13,7 @@
     $("show-join").onclick=()=>{ $("join-panel").classList.remove("hidden");$("create-panel").classList.add("hidden");$("nickname").focus() };
     $("create-room").onclick=createRoom; $("join-room").onclick=joinRoom;
     $("copy-invite").onclick=copyInvite; $("start-game").onclick=startGame;
-    $("leave-room").onclick=leaveRoom; $("rematch").onclick=rematch;
+    $("leave-room").onclick=leaveOrCloseRoom; $("rematch").onclick=rematch;
     $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
     $("room-code-input").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6));
     if(!requireConfig()) return;
@@ -42,14 +42,24 @@
   }
   async function restoreRoom(){
     try{
-      const saved=localStorage.getItem(ACTIVE_ROOM_KEY);
-      if(!saved)return;
-      const membership=await findActiveMembership();
-      if(!membership){localStorage.removeItem(ACTIVE_ROOM_KEY);return}
-      room=membership.room;profile={nickname:membership.member.nickname,generation:membership.member.generation};
+      // The saved key is a hint only; query Supabase as well so the room can
+      // still be recovered if browser storage was cleared.
+      let membership=await findActiveMembership();
+      if(membership){
+        room=membership.room;profile={nickname:membership.member.nickname,generation:membership.member.generation};
+      }else{
+        localStorage.removeItem(ACTIVE_ROOM_KEY);
+        // Recover a host-created room even if their player row was not saved.
+        const {data:hostRoom,error}=await sb.from("bb_rooms").select("*").eq("host_id",userId).in("status",["waiting","playing"]).order("created_at",{ascending:false}).limit(1).maybeSingle();
+        if(error)throw error;
+        if(!hostRoom)return;
+        room=hostRoom;
+        const {data:ownPlayer}=await sb.from("bb_players").select("nickname,generation").eq("room_id",room.id).eq("user_id",userId).maybeSingle();
+        profile=ownPlayer?{nickname:ownPlayer.nickname,generation:ownPlayer.generation}:{nickname:"Host",generation:"spectator"};
+      }
+      localStorage.setItem(ACTIVE_ROOM_KEY,room.id);
       if(room.status==="playing")currentQuestion=room.current_question;
       await enterLobby();
-      if(room.status==="finished")await showResults();
       toast("Reconnected to your room.");
     }catch(e){console.error(e);toast("Could not restore your room: "+e.message)}
   }
@@ -125,6 +135,7 @@
     if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
     window.__bbRosterPoll=setInterval(()=>{if(room&&room.id)refreshPlayers()},3000);
     $("start-game").classList.toggle("hidden",room.host_id!==userId);
+    $("leave-room").textContent=room.host_id===userId?"Close lobby":"Leave room";
     $("lobby-message").textContent=room.host_id===userId?"You're the host. Start when at least 2 players have joined.":"Waiting for the host to start the battle…";
     if(room.status==="playing"){currentQuestion=room.current_question;renderQuestion();startHostClock()}
   }
@@ -152,6 +163,14 @@
   async function handleRoomUpdate(payload){
     const next=payload.new;room={...room,...next};
     if(next.status==="playing"){if(currentQuestion!==next.current_question){currentQuestion=next.current_question;if(currentQuestion>=0&&currentQuestion<10)renderQuestion();else if(currentQuestion>=10)showResults()}}
+    if(next.status==="closed"){
+      clearInterval(timerHandle);
+      if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
+      if(channel){await sb.removeChannel(channel);channel=null;}
+      localStorage.removeItem(ACTIVE_ROOM_KEY);
+      room=null;players=[];currentQuestion=-1;
+      history.replaceState({},"",location.pathname);show("home");toast("The host closed this lobby.");return;
+    }
     if(next.status==="finished")showResults();
     if(next.status==="waiting"){clearInterval(timerHandle);currentQuestion=-1;show("lobby");await refreshPlayers()}
   }
@@ -235,6 +254,22 @@
     const text=`🧠 BRAINROT BATTLE: ${$("winner-title").textContent}\nGen Z: ${$("final-genz-score").textContent} | Millennials: ${$("final-mill-score").textContent}\nCan you beat us? Room ${room.code}`;
     if(navigator.share){try{await navigator.share({title:"Brainrot Battle",text,url:location.href})}catch{}}
     else{try{await navigator.clipboard.writeText(text);toast("Results copied!")}catch{toast(text)}}
+  }
+  async function leaveOrCloseRoom(){
+    if(room&&room.host_id===userId){await closeRoom();return;}
+    await leaveRoom();
+  }
+  async function closeRoom(){
+    if(!room||room.host_id!==userId)return;
+    if(!confirm("Close this lobby for everyone? Players will be returned to the home screen."))return;
+    const {error}=await sb.rpc("bb_close_room",{p_room_id:room.id});
+    if(error){toast("Could not close lobby: "+error.message);return;}
+    clearInterval(timerHandle);
+    if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
+    if(channel){await sb.removeChannel(channel);channel=null;}
+    localStorage.removeItem(ACTIVE_ROOM_KEY);
+    room=null;players=[];currentQuestion=-1;
+    history.replaceState({},"",location.pathname);show("home");toast("Lobby closed.");
   }
   async function leaveRoom(){
     clearInterval(timerHandle);
