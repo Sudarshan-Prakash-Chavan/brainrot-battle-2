@@ -19,12 +19,50 @@
     if(!requireConfig()) return;
     if(!window.supabase?.createClient){toast("Could not load Supabase SDK. Check your internet connection.");return}
     sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
-    const {data,error}=await sb.auth.signInAnonymously();
-    if(error){toast("Supabase sign-in failed: "+error.message);return}
-    userId=data.user.id;
+    // Reuse the existing anonymous session; do not create a new user on every refresh.
+    let {data:{session},error}=await sb.auth.getSession();
+    if(error){toast("Could not restore session: "+error.message);return}
+    if(!session){const signed=await sb.auth.signInAnonymously();if(signed.error){toast("Supabase sign-in failed: "+signed.error.message);return}session=signed.data.session}
+    userId=session.user.id;
     const params=new URLSearchParams(location.search);
     const invite=params.get("room");
     if(invite){$("room-code-input").value=invite.toUpperCase();$("join-panel").classList.remove("hidden")}
+    await restoreRoom();
+  }
+  const ACTIVE_ROOM_KEY="brainrot_active_room";
+  async function findActiveMembership(){
+    const {data,error}=await sb.from("bb_players").select("room_id,nickname,generation,score").eq("user_id",userId);
+    if(error)throw error;
+    for(const member of (data||[]).slice().reverse()){
+      const {data:r,error:re}=await sb.from("bb_rooms").select("*").eq("id",member.room_id).maybeSingle();
+      if(re)throw re;
+      if(r&&(r.status==="waiting"||r.status==="playing"))return {member,room:r};
+    }
+    return null;
+  }
+  async function restoreRoom(){
+    try{
+      const saved=localStorage.getItem(ACTIVE_ROOM_KEY);
+      if(!saved)return;
+      const membership=await findActiveMembership();
+      if(!membership){localStorage.removeItem(ACTIVE_ROOM_KEY);return}
+      room=membership.room;profile={nickname:membership.member.nickname,generation:membership.member.generation};
+      if(room.status==="playing")currentQuestion=room.current_question;
+      await enterLobby();
+      if(room.status==="finished")await showResults();
+      toast("Reconnected to your room.");
+    }catch(e){console.error(e);toast("Could not restore your room: "+e.message)}
+  }
+  async function preventMultipleRooms(){
+    const active=await findActiveMembership();
+    if(active){
+      room=active.room;profile={nickname:active.member.nickname,generation:active.member.generation};
+      localStorage.setItem(ACTIVE_ROOM_KEY,room.id);
+      await enterLobby();
+      toast("You're already in an active room. Reconnected instead.");
+      return true;
+    }
+    return false;
   }
   function readProfile(){
     const nickname=$("nickname").value.trim().replace(/\s+/g," ");
@@ -35,6 +73,7 @@
   async function createRoom(){
     if(!requireConfig()||!sb)return;
     profile=readProfile();if(!profile)return;
+    try{if(await preventMultipleRooms())return}catch(e){toast(e.message);return}
     $("create-room").disabled=true;
     try{
       let created=null;
@@ -47,12 +86,14 @@
       if(!created)throw new Error("Could not generate a unique room code. Try again.");
       room=created;
       await addPlayer();
+      localStorage.setItem(ACTIVE_ROOM_KEY,room.id);
       await enterLobby();
     }catch(e){toast(e.message)}finally{$("create-room").disabled=false}
   }
   async function joinRoom(){
     if(!requireConfig()||!sb)return;
     profile=readProfile();if(!profile)return;
+    try{if(await preventMultipleRooms())return}catch(e){toast(e.message);return}
     const code=$("room-code-input").value.trim().toUpperCase();
     if(code.length!==6){toast("Enter the 6-character room code.");return}
     $("join-room").disabled=true;
@@ -63,7 +104,7 @@
       room=data;
       const {count}=await sb.from("bb_players").select("*",{count:"exact",head:true}).eq("room_id",room.id);
       if(count>=12)throw new Error("This room is full (12 players max).");
-      await addPlayer();await enterLobby();
+      await addPlayer();localStorage.setItem(ACTIVE_ROOM_KEY,room.id);await enterLobby();
     }catch(e){toast(e.message)}finally{$("join-room").disabled=false}
   }
   async function addPlayer(){
@@ -72,6 +113,7 @@
   }
   async function enterLobby(){
     show("lobby");$("room-code").textContent=room.code;
+    const roomUrl=new URL(location.href);roomUrl.searchParams.set("room",room.code);history.replaceState({},"",roomUrl.toString());
     if(channel)await sb.removeChannel(channel);
     channel=sb.channel("room-"+room.id)
       .on("postgres_changes",{event:"*",schema:"public",table:"bb_players",filter:"room_id=eq."+room.id},async()=>{await refreshPlayers();if(!$("screen-game").classList.contains("hidden"))await updateGameScores()})
@@ -79,6 +121,9 @@
       .on("postgres_changes",{event:"UPDATE",schema:"public",table:"bb_rooms",filter:"id=eq."+room.id},async payload=>{await handleRoomUpdate(payload);if(payload.new.status==="playing")startHostClock()})
       .subscribe();
     await refreshPlayers();
+    // Poll as a fallback in case Realtime is delayed or unavailable on a device.
+    if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
+    window.__bbRosterPoll=setInterval(()=>{if(room&&room.id)refreshPlayers()},3000);
     $("start-game").classList.toggle("hidden",room.host_id!==userId);
     $("lobby-message").textContent=room.host_id===userId?"You're the host. Start when at least 2 players have joined.":"Waiting for the host to start the battle…";
     if(room.status==="playing"){currentQuestion=room.current_question;renderQuestion();startHostClock()}
@@ -194,6 +239,8 @@
   async function leaveRoom(){
     clearInterval(timerHandle);
     if(room&&sb){await sb.from("bb_players").delete().eq("room_id",room.id).eq("user_id",userId);if(channel)await sb.removeChannel(channel)}
+    if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
+    localStorage.removeItem(ACTIVE_ROOM_KEY);
     room=null;players=[];channel=null;currentQuestion=-1;history.replaceState({}, "",location.pathname);show("home");
   }
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&room&&room.status==="playing")updateGameScores()});
