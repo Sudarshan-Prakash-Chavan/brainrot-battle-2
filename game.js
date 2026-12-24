@@ -2,9 +2,10 @@
   "use strict";
   const cfg = window.BRAINROT_CONFIG || {};
   const $ = id => document.getElementById(id);
-  const screens = ["home","lobby","game","daily","daily-results","results"];
+  const screens = ["home","lobby","game","daily","daily-results","solo","solo-results","results"];
   let sb, userId, profile, room, players=[], channel, currentQuestion=-1, timerHandle, seconds=15, answered=false, toastHandle;
   let dailyQuestions=[],dailyIndex=0,dailyScore=0,dailyCorrect=0,dailyDone=false;
+  let soloSessionId=null,soloQuestions=[],soloIndex=0,soloScore=0,soloCorrect=0,soloAnswered=false;
   let presenceTimer=null;
   const isConfigured = () => cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR-PROJECT") && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE");
   function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");clearTimeout(toastHandle);toastHandle=setTimeout(()=>el.classList.remove("show"),2800)}
@@ -18,7 +19,8 @@
     $("leave-room").onclick=leaveOrCloseRoom; $("rematch").onclick=rematch;
     $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
     $("rate-game").onclick=async()=>{await leaveRoom();$("community-reviews").scrollIntoView({behavior:"smooth",block:"start"})};
-    $("start-daily").onclick=startDailyChallenge;$("daily-next").onclick=nextDailyQuestion;$("daily-exit").onclick=()=>{show("home")};$("daily-back-home").onclick=()=>{show("home")};
+    $("start-daily").onclick=startDailyChallenge;$("daily-next").onclick=nextDailyQuestion;
+    $("start-solo").onclick=startSoloPractice;$("solo-next").onclick=nextSoloQuestion;$("solo-exit").onclick=exitSoloPractice;$("solo-play-again").onclick=startSoloPractice;$("solo-home").onclick=()=>{show("home");loadProgress()};$("daily-exit").onclick=()=>{show("home")};$("daily-back-home").onclick=()=>{show("home")};
     $("review-form").addEventListener("submit",submitReview);
     document.querySelectorAll("#rating-stars button").forEach(button=>button.addEventListener("click",()=>setReviewRating(Number(button.dataset.rating))));
     $("room-code-input").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6));
@@ -301,9 +303,6 @@
       const {error}=await sb.from("bb_rooms").update({status:"finished",current_question:10}).eq("id",room.id);
       if(error)toast(error.message);
     }else{
-      const {error}=await sb.from("bb_rooms").update({current_question:next,question_started_at:new Date().toISOString()}).eq("id",room.id);
-      if(error)toast(error.message);
-    }else{
       const {error}=await sb.from("bb_rooms").update({current_question:next,question_started_at:new Date().toISOString()}).eq("id",room.id).eq("current_question",currentQuestion);
       if(error)toast(error.message);
     }
@@ -379,6 +378,58 @@
   async function nextDailyQuestion(){
     if(dailyIndex<9){dailyIndex++;renderDailyQuestion();return}
     show("daily-results");$("daily-final-score").textContent=`${dailyCorrect} / 10`;$("daily-final-xp").textContent=`+${dailyCorrect*5} XP`;$("daily-final-copy").textContent=dailyCorrect>=8?"Elite brainrot knowledge. See you tomorrow!":dailyCorrect>=5?"Solid run. Come back tomorrow and beat this score!":"Keep practising — a fresh challenge arrives tomorrow.";await loadProgress();await loadDailyLeaderboard();
+  }
+
+  async function startSoloPractice(){
+    if(!sb||!userId){toast("Connecting… try again in a moment.");return}
+    const nickname=($("nickname").value.trim()||$("review-name").value.trim()||"Player").slice(0,18);
+    if(nickname.length<2){toast("Enter a nickname of at least 2 characters first.");$("nickname").focus();return}
+    $("start-solo").disabled=true;
+    try{
+      const {data,error}=await sb.rpc("bb_solo_start",{p_nickname:nickname});
+      if(error)throw error;
+      soloSessionId=data.session_id;soloQuestions=data.questions||[];soloIndex=0;soloScore=0;soloCorrect=0;soloAnswered=false;soloCompleted=false;
+      profile=profile||{};profile.nickname=nickname;
+      if(soloQuestions.length!==10)throw new Error("The question bank needs at least 10 unique concepts.");
+      renderSoloQuestion();
+    }catch(e){toast("Could not start solo practice: "+e.message)}
+    finally{$("start-solo").disabled=false}
+  }
+  function renderSoloQuestion(){
+    const q=soloQuestions[soloIndex];if(!q)return;soloAnswered=false;show("solo");
+    $("solo-progress-label").textContent=`Question ${soloIndex+1} of 10`;
+    $("solo-round-label").textContent=`ROUND ${String(soloIndex+1).padStart(2,"0")} / 10`;
+    $("solo-progress").style.width=((soloIndex+1)*10)+"%";
+    $("solo-category").textContent=`${q.category} • ${String(q.difficulty).toUpperCase()}`;
+    $("solo-question").textContent=q.prompt;$("solo-options").innerHTML="";$("solo-feedback").textContent="";
+    $("solo-next").disabled=true;$("solo-next").textContent=soloIndex===9?"See results ↗":"Next question →";
+    $("solo-score").textContent=soloScore;
+    q.options.forEach((answer,index)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+index)+".  "+answer;b.onclick=()=>submitSoloAnswer(index,b);$("solo-options").appendChild(b)});
+  }
+  async function submitSoloAnswer(selected,button){
+    if(soloAnswered)return;soloAnswered=true;[...$("solo-options").children].forEach(b=>b.disabled=true);
+    const {data,error}=await sb.rpc("bb_solo_submit",{p_session_id:soloSessionId,p_question_index:soloIndex,p_selected:selected,p_nickname:profile.nickname});
+    if(error){soloAnswered=false;[...$("solo-options").children].forEach(b=>b.disabled=false);toast("Could not submit answer: "+error.message);return}
+    if(data.is_correct){button.classList.add("correct");soloScore=data.total_score;soloCorrect=data.correct_count;$("solo-feedback").textContent="🔥 Correct! +100 points"}
+    else{$("solo-feedback").textContent="Not quite — keep going!";soloScore=data.total_score;soloCorrect=data.correct_count}
+    $("solo-score").textContent=soloScore;$("solo-next").disabled=false;
+    if(data.complete){$("solo-next").textContent="See results ↗";soloCompleted=true}
+  }
+  let soloCompleted=false;
+  async function nextSoloQuestion(){
+    if(!soloAnswered)return;
+    if(soloIndex<9){soloIndex++;renderSoloQuestion();return}
+    if(!soloCompleted){toast("Finish all 10 answers to save this practice round.");return}
+    show("solo-results");$("solo-final-score").textContent=`${soloCorrect} / 10`;
+    const xp=soloCorrect*10;$("solo-final-xp").textContent=`+${xp} XP`;
+    $("solo-final-copy").textContent=soloCorrect>=8?"Elite brainrot knowledge. You're cooking!":soloCorrect>=5?"Solid run. One more round could beat that score.":"Keep practising — every round makes you sharper.";
+    $("solo-final-detail").textContent=`${soloScore} points • ${soloCorrect} correct answers`;
+    await loadProgress();soloSessionId=null;soloQuestions=[];soloCompleted=false;
+  }
+  function exitSoloPractice(){
+    if(soloAnswered&&soloCompleted){nextSoloQuestion();return}
+    if(!confirm("Exit this practice round? Your unfinished round will not award XP."))return;
+    soloSessionId=null;soloQuestions=[];soloIndex=0;soloScore=0;soloCorrect=0;soloAnswered=false;soloCompleted=false;show("home");
   }
 
   async function leaveOrCloseRoom(){
