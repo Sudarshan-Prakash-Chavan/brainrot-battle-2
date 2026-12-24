@@ -2,8 +2,10 @@
   "use strict";
   const cfg = window.BRAINROT_CONFIG || {};
   const $ = id => document.getElementById(id);
-  const screens = ["home","lobby","game","results"];
+  const screens = ["home","lobby","game","daily","daily-results","results"];
   let sb, userId, profile, room, players=[], channel, currentQuestion=-1, timerHandle, seconds=15, answered=false, toastHandle;
+  let dailyQuestions=[],dailyIndex=0,dailyScore=0,dailyCorrect=0,dailyDone=false;
+  let presenceTimer=null;
   const isConfigured = () => cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR-PROJECT") && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE");
   function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");clearTimeout(toastHandle);toastHandle=setTimeout(()=>el.classList.remove("show"),2800)}
   function show(name){screens.forEach(s=>$("screen-"+s).classList.toggle("hidden",s!==name))}
@@ -16,6 +18,7 @@
     $("leave-room").onclick=leaveOrCloseRoom; $("rematch").onclick=rematch;
     $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
     $("rate-game").onclick=async()=>{await leaveRoom();$("community-reviews").scrollIntoView({behavior:"smooth",block:"start"})};
+    $("start-daily").onclick=startDailyChallenge;$("daily-next").onclick=nextDailyQuestion;$("daily-exit").onclick=()=>{show("home")};$("daily-back-home").onclick=()=>{show("home")};
     $("review-form").addEventListener("submit",submitReview);
     document.querySelectorAll("#rating-stars button").forEach(button=>button.addEventListener("click",()=>setReviewRating(Number(button.dataset.rating))));
     $("room-code-input").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6));
@@ -27,7 +30,11 @@
     if(error){toast("Could not restore session: "+error.message);return}
     if(!session){const signed=await sb.auth.signInAnonymously();if(signed.error){toast("Supabase sign-in failed: "+signed.error.message);return}session=signed.data.session}
     userId=session.user.id;
+    await sendPresenceHeartbeat();
+    presenceTimer=setInterval(sendPresenceHeartbeat,120000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)sendPresenceHeartbeat()});
     await loadReviews();
+    await loadProgress();await loadDailyLeaderboard();
     const params=new URLSearchParams(location.search);
     const invite=params.get("room");
     if(invite){$("room-code-input").value=invite.toUpperCase();$("join-panel").classList.remove("hidden")}
@@ -93,6 +100,13 @@
     finally{$("submit-review").disabled=false}
   }
 
+  async function sendPresenceHeartbeat(){
+    if(!sb||!userId)return;
+    const nickname=(profile?.nickname||$("nickname")?.value||"Player").trim().slice(0,18)||"Player";
+    const {error}=await sb.rpc("bb_presence_heartbeat",{p_nickname:nickname,p_room_id:room?.id||null});
+    if(error)console.warn("Presence heartbeat:",error.message);
+  }
+
   const ACTIVE_ROOM_KEY="brainrot_active_room";
   async function findActiveMembership(){
     const {data,error}=await sb.from("bb_players").select("room_id,nickname,generation,score").eq("user_id",userId);
@@ -124,6 +138,7 @@
       localStorage.setItem(ACTIVE_ROOM_KEY,room.id);
       if(room.status==="playing")currentQuestion=room.current_question;
       await enterLobby();
+      await sendPresenceHeartbeat();
       toast("Reconnected to your room.");
     }catch(e){console.error(e);toast("Could not restore your room: "+e.message)}
   }
@@ -162,6 +177,7 @@
       await addPlayer();
       localStorage.setItem(ACTIVE_ROOM_KEY,room.id);
       await enterLobby();
+      await sendPresenceHeartbeat();
     }catch(e){toast(e.message)}finally{$("create-room").disabled=false}
   }
   async function joinRoom(){
@@ -179,6 +195,7 @@
       const {count}=await sb.from("bb_players").select("*",{count:"exact",head:true}).eq("room_id",room.id);
       if(count>=12)throw new Error("This room is full (12 players max).");
       await addPlayer();localStorage.setItem(ACTIVE_ROOM_KEY,room.id);await enterLobby();
+      await sendPresenceHeartbeat();
     }catch(e){toast(e.message)}finally{$("join-room").disabled=false}
   }
   async function addPlayer(){
@@ -221,6 +238,7 @@
   }
   async function startGame(){
     if(room.host_id!==userId)return;
+    const prep=await sb.rpc("bb_prepare_round",{p_room_id:room.id});if(prep.error){toast("Could not prepare questions: "+prep.error.message);return}
     const {error}=await sb.from("bb_rooms").update({status:"playing",current_question:0,question_started_at:new Date().toISOString()}).eq("id",room.id).eq("status","waiting");
     if(error)toast(error.message);
   }
@@ -283,6 +301,9 @@
       const {error}=await sb.from("bb_rooms").update({status:"finished",current_question:10}).eq("id",room.id);
       if(error)toast(error.message);
     }else{
+      const {error}=await sb.from("bb_rooms").update({current_question:next,question_started_at:new Date().toISOString()}).eq("id",room.id);
+      if(error)toast(error.message);
+    }else{
       const {error}=await sb.from("bb_rooms").update({current_question:next,question_started_at:new Date().toISOString()}).eq("id",room.id).eq("current_question",currentQuestion);
       if(error)toast(error.message);
     }
@@ -298,6 +319,7 @@
   }
   async function showResults(){
     clearInterval(timerHandle);show("results");
+    if(room?.host_id===userId){const final=await sb.rpc("bb_finalize_battle",{p_room_id:room.id});if(final.error)console.warn("Progression update:",final.error.message)}
     const {data,error}=await sb.from("bb_players").select("*").eq("room_id",room.id).order("score",{ascending:false});
     if(error){toast(error.message);return}players=data||[];
     const score=team=>players.filter(p=>p.generation===team).reduce((n,p)=>n+(p.score||0),0);
@@ -306,6 +328,7 @@
     const winner=gz===mi?"IT'S A TIE!":gz>mi?"GEN Z WINS!":"MILLENNIALS WIN!";
     $("winner-title").textContent=winner;$("winner-emoji").textContent=gz===mi?"🤝":"🏆";
     $("winner-subtitle").textContent=gz===mi?"Nobody can claim the crown today.":"The group chat will never hear the end of this.";
+    await loadProgress();
     const mvp=players[0];$("mvp-name").textContent=mvp?mvp.nickname:"No MVP";$("mvp-detail").textContent=mvp?`${mvp.score} points • ${mvp.generation==="genz"?"Gen Z":mvp.generation==="millennial"?"Millennial":"Spectator"}`:"";
     $("final-players").innerHTML="";players.forEach((p,i)=>{const el=document.createElement("span");el.textContent=`${i+1}. ${p.nickname} — ${p.score}`;$("final-players").appendChild(el)});
   }
@@ -319,6 +342,45 @@
     if(navigator.share){try{await navigator.share({title:"Brainrot Battle",text,url:location.href})}catch{}}
     else{try{await navigator.clipboard.writeText(text);toast("Results copied!")}catch{toast(text)}}
   }
+
+  const ACHIEVEMENT_META={first_win:"🏆 First Win",hot_streak:"🔥 Hot Streak",unstoppable:"🚀 Unstoppable",meme_master:"🧠 Meme Master",speed_demon:"⚡ Speed Demon",comeback_king:"👑 Comeback King"};
+  async function loadProgress(){
+    if(!sb||!userId)return;
+    const [{data:stats},{data:achievements}]=await Promise.all([sb.from("bb_player_stats").select("xp,current_win_streak,best_win_streak,total_wins").eq("user_id",userId).maybeSingle(),sb.from("bb_achievements").select("achievement_key").eq("user_id",userId)]);
+    $("stat-xp").textContent=stats?.xp||0;$("stat-streak").textContent=stats?.current_win_streak||0;$("stat-best").textContent=stats?.best_win_streak||0;$("stat-wins").textContent=stats?.total_wins||0;
+    const list=$("achievement-list");list.innerHTML="";const keys=(achievements||[]).map(a=>a.achievement_key);if(!keys.length){list.innerHTML='<span class="achievement-locked">No titles yet — start battling!</span>';return}keys.forEach(k=>{const el=document.createElement("span");el.className="achievement-chip";el.textContent=ACHIEVEMENT_META[k]||k;list.appendChild(el)});
+  }
+  async function loadDailyLeaderboard(){
+    if(!sb)return;const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});$("daily-date-label").textContent=today;
+    const {data,error}=await sb.from("bb_daily_attempts").select("nickname,score,correct_count").eq("challenge_date",today).order("score",{ascending:false}).order("completed_at",{ascending:true}).limit(10);
+    const list=$("daily-leaderboard-list");list.innerHTML="";if(error||!data?.length){list.innerHTML='<p class="empty">No completed scores yet. Be the first!</p>';return}data.forEach((p,i)=>{const row=document.createElement("div");row.className="daily-rank";const name=document.createElement("span");name.textContent=`${i+1}. ${p.nickname} • ${p.correct_count}/10`;const score=document.createElement("b");score.textContent=p.score;row.append(name,score);list.appendChild(row)});
+  }
+  async function startDailyChallenge(){
+    if(!sb||!userId){toast("Connecting… try again in a moment.");return}
+    const nickname=($("nickname").value.trim()||$("review-name").value.trim()||"Player").slice(0,18);if(nickname.length<2){toast("Enter a nickname of at least 2 characters first.");$("nickname").focus();return}
+    const {data,error}=await sb.rpc("bb_get_daily_challenge");if(error){toast("Daily challenge unavailable: "+error.message);return}
+    dailyQuestions=data.questions||[];if(dailyQuestions.length!==10){toast("Daily question pack is not ready. Please contact the game host.");return}
+    const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});const {data:done}=await sb.from("bb_daily_attempts").select("score,correct_count").eq("challenge_date",today).eq("user_id",userId).maybeSingle();
+    if(done){toast(`You already completed today's challenge: ${done.correct_count}/10. Come back tomorrow!`);return}
+    const {data:prior,error:priorError}=await sb.from("bb_daily_answers").select("question_index,is_correct,points").eq("challenge_date",today).eq("user_id",userId);
+    if(priorError){toast("Could not restore daily progress: "+priorError.message);return}
+    const answeredSet=new Set((prior||[]).map(a=>a.question_index));dailyScore=(prior||[]).reduce((n,a)=>n+a.points,0);dailyCorrect=(prior||[]).filter(a=>a.is_correct).length;dailyIndex=0;while(dailyIndex<10&&answeredSet.has(dailyIndex))dailyIndex++;
+    if(dailyIndex>=10){await loadDailyLeaderboard();toast("Today's challenge is already complete.");return}
+    dailyDone=false;profile=profile||{};profile.nickname=nickname;show("daily");renderDailyQuestion();
+  }
+  function renderDailyQuestion(){
+    const q=dailyQuestions[dailyIndex];if(!q)return;$("daily-progress-label").textContent=`Question ${dailyIndex+1} of 10`;$("daily-progress").style.width=((dailyIndex+1)*10)+"%";$("daily-category").textContent=`${q.category} • ${q.difficulty.toUpperCase()}`;$("daily-question").textContent=q.prompt;$("daily-options").innerHTML="";$("daily-feedback").textContent="";$("daily-next").disabled=true;$("daily-next").textContent=dailyIndex===9?"Finish challenge ↗":"Next question →";q.options.forEach((a,i)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+i)+".  "+a;b.onclick=()=>submitDailyAnswer(i,b);$("daily-options").appendChild(b)});$("daily-score-label").textContent=`Score: ${dailyScore}`;
+  }
+  async function submitDailyAnswer(index,button){
+    [...$("daily-options").children].forEach(b=>b.disabled=true);const {data,error}=await sb.rpc("bb_submit_daily_answer",{p_question_index:dailyIndex,p_selected:index,p_nickname:profile.nickname});if(error){toast(error.message);[...$("daily-options").children].forEach(b=>b.disabled=false);return}
+    if(data.is_correct){button.classList.add("daily-option-correct");dailyScore+=data.points;dailyCorrect++;$("daily-feedback").textContent="🔥 Correct! +100 points"}else{$("daily-feedback").textContent="Not quite — keep going!"}
+    $("daily-score-label").textContent=`Score: ${dailyScore}`;$("daily-next").disabled=false;if(dailyIndex===9){dailyDone=true;$("daily-next").textContent="See results ↗"}
+  }
+  async function nextDailyQuestion(){
+    if(dailyIndex<9){dailyIndex++;renderDailyQuestion();return}
+    show("daily-results");$("daily-final-score").textContent=`${dailyCorrect} / 10`;$("daily-final-xp").textContent=`+${dailyCorrect*5} XP`;$("daily-final-copy").textContent=dailyCorrect>=8?"Elite brainrot knowledge. See you tomorrow!":dailyCorrect>=5?"Solid run. Come back tomorrow and beat this score!":"Keep practising — a fresh challenge arrives tomorrow.";await loadProgress();await loadDailyLeaderboard();
+  }
+
   async function leaveOrCloseRoom(){
     if(room&&room.host_id===userId){await closeRoom();return;}
     await leaveRoom();
@@ -333,6 +395,7 @@
     if(channel){await sb.removeChannel(channel);channel=null;}
     localStorage.removeItem(ACTIVE_ROOM_KEY);
     room=null;players=[];currentQuestion=-1;
+    await sendPresenceHeartbeat();
     history.replaceState({},"",location.pathname);show("home");toast("Lobby closed.");
   }
   async function leaveRoom(){
@@ -340,7 +403,7 @@
     if(room&&sb){await sb.from("bb_players").delete().eq("room_id",room.id).eq("user_id",userId);if(channel)await sb.removeChannel(channel)}
     if(window.__bbRosterPoll)clearInterval(window.__bbRosterPoll);
     localStorage.removeItem(ACTIVE_ROOM_KEY);
-    room=null;players=[];channel=null;currentQuestion=-1;history.replaceState({}, "",location.pathname);show("home");
+    room=null;players=[];channel=null;currentQuestion=-1;await sendPresenceHeartbeat();history.replaceState({}, "",location.pathname);show("home");
   }
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&room&&room.status==="playing")updateGameScores()});
   init();
