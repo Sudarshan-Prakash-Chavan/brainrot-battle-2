@@ -61,6 +61,24 @@
           <button id="join-room" class="btn btn-primary full">Join battle</button>
         </section>
       </div>
+      <section id="community-reviews" class="community-panel panel">
+        <div class="community-heading">
+          <div><div class="eyebrow">THE COMMUNITY HAS SPOKEN</div><h2>Player reviews ⭐</h2><p class="community-subtitle">Played a battle? Tell everyone what you thought.</p></div>
+          <div class="rating-summary"><strong id="review-average">—</strong><div id="review-average-stars" class="average-stars">☆☆☆☆☆</div><small id="review-count">No reviews yet</small></div>
+        </div>
+        <form id="review-form" class="review-form">
+          <div class="review-form-top">
+            <label>Your nickname<input id="review-name" maxlength="18" minlength="2" placeholder="e.g. Meme Lord" required></label>
+            <div class="rating-picker"><span>Your rating</span><div id="rating-stars" class="rating-stars" role="group" aria-label="Choose a star rating">
+              <button type="button" data-rating="1" aria-label="1 star">★</button><button type="button" data-rating="2" aria-label="2 stars">★</button><button type="button" data-rating="3" aria-label="3 stars">★</button><button type="button" data-rating="4" aria-label="4 stars">★</button><button type="button" data-rating="5" aria-label="5 stars">★</button>
+            </div></div>
+          </div>
+          <label class="review-comment-label">Your feedback <span>(optional, up to 500 characters)</span><textarea id="review-comment" maxlength="500" rows="3" placeholder="What was fun? What should we improve?"></textarea></label>
+          <div class="review-submit-row"><p class="hint">One review per player account. You can update it anytime.</p><button id="submit-review" class="btn btn-primary" type="submit">Post review ↗</button></div>
+        </form>
+        <div class="reviews-list-heading"><h3>What players are saying</h3><span>Latest reviews</span></div>
+        <div id="reviews-list" class="reviews-list"><p class="empty">Loading community reviews…</p></div>
+      </section>
       <p class="fine-print">A free community game • No downloads • Play in your browser</p>
     </section>
 
@@ -96,6 +114,7 @@
       <div class="panel mvp-panel"><div class="eyebrow">MVP OF THE MATCH</div><h2 id="mvp-name">—</h2><p id="mvp-detail">Top scorer</p></div>
       <div id="final-players" class="final-players"></div>
       <div class="results-actions"><button id="rematch" class="btn btn-primary">Rematch ↻</button><button id="share-result" class="btn btn-ghost">Share results ↗</button></div>
+      <button id="rate-game" class="text-button">Had fun? Leave a rating ★</button>
       <button id="back-home" class="text-button">Back to home</button>
     </section>
 
