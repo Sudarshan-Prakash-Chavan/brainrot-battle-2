@@ -1,0 +1,9 @@
+BRAINROT BATTLE — COMMUNITY REVIEWS UPDATE
+
+1. In Supabase SQL Editor, run community-reviews.sql once.
+2. In your GitHub repository, replace index.html, style.css, and game.js with the files in this folder.
+3. DO NOT replace config.js; keep your existing Supabase URL and publishable key.
+4. Commit the three changed files and wait for GitHub Pages to deploy.
+5. Open the home page. Reviews load publicly after anonymous sign-in. Each anonymous player account can create one review and update it later.
+
+The public average is calculated from all stored reviews; the page displays the latest 8 reviews.
