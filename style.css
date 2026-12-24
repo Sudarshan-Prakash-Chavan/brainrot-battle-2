@@ -38,3 +38,13 @@
 .review-card-comment{font-size:11px;color:#c9c1d8;line-height:1.55;margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .reviews-empty{grid-column:1/-1;font-size:11px;color:var(--muted);padding:10px 0}
 @media(max-width:720px){.community-heading{align-items:flex-start;flex-direction:column}.rating-summary{display:flex;align-items:center;gap:8px;text-align:left;padding:8px 12px}.rating-summary strong{font-size:23px}.review-form-top,.reviews-list{grid-template-columns:1fr}.review-submit-row{align-items:flex-start;flex-direction:column}.review-submit-row .btn{width:100%}}
+
+/* Replay progression: daily challenge, XP, streaks and achievements */
+.progression-panel{grid-column:1/-1;margin-top:24px}.progression-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}.stat-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #ffffff12;color:#c9c1d8;font-size:12px}.stat-row b{color:white;font:700 14px 'Space Grotesk'}.achievement-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.achievement-chip,.achievement-locked{border:1px solid #a78bfa55;background:#a78bfa18;border-radius:9px;padding:8px 10px;font-size:11px;color:#e6d9ff}.achievement-locked{color:#958ba9;border-color:#ffffff18;background:#ffffff08}.daily-leaderboard{margin-top:18px;border-top:1px solid #ffffff18;padding-top:5px}.daily-leaderboard-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}.daily-rank{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:9px;background:#ffffff09;font-size:11px}.daily-rank b{color:var(--green)}.daily-option-correct{background:#1c7657!important;border-color:var(--green)!important}.daily-option-wrong{background:#853b59!important;border-color:#ff7aa8!important}.progression-panel>.btn{min-width:220px}.screen#screen-daily .question-card h1{min-height:90px}@media(max-width:720px){.progression-grid,.daily-leaderboard-list{grid-template-columns:1fr}.progression-panel>.btn{width:100%}}
+
+/* Solo Practice additions */
+.solo-launch{margin:24px 0;padding:clamp(18px,3vw,28px)}
+.solo-launch .hint{margin-top:12px}
+#screen-solo .game-top{margin:18px 0 10px}
+#screen-solo .question-card{margin-top:16px}
+#screen-solo .lobby-bottom{margin-top:18px}
