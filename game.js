@@ -15,6 +15,9 @@
     $("copy-invite").onclick=copyInvite; $("start-game").onclick=startGame;
     $("leave-room").onclick=leaveOrCloseRoom; $("rematch").onclick=rematch;
     $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
+    $("rate-game").onclick=async()=>{await leaveRoom();$("community-reviews").scrollIntoView({behavior:"smooth",block:"start"})};
+    $("review-form").addEventListener("submit",submitReview);
+    document.querySelectorAll("#rating-stars button").forEach(button=>button.addEventListener("click",()=>setReviewRating(Number(button.dataset.rating))));
     $("room-code-input").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6));
     if(!requireConfig()) return;
     if(!window.supabase?.createClient){toast("Could not load Supabase SDK. Check your internet connection.");return}
@@ -24,11 +27,72 @@
     if(error){toast("Could not restore session: "+error.message);return}
     if(!session){const signed=await sb.auth.signInAnonymously();if(signed.error){toast("Supabase sign-in failed: "+signed.error.message);return}session=signed.data.session}
     userId=session.user.id;
+    await loadReviews();
     const params=new URLSearchParams(location.search);
     const invite=params.get("room");
     if(invite){$("room-code-input").value=invite.toUpperCase();$("join-panel").classList.remove("hidden")}
     await restoreRoom();
   }
+  let selectedReviewRating=0;
+  function setReviewRating(value){
+    selectedReviewRating=value;
+    document.querySelectorAll("#rating-stars button").forEach(button=>{
+      const active=Number(button.dataset.rating)<=value;
+      button.classList.toggle("selected",active);
+      button.setAttribute("aria-pressed",active&&Number(button.dataset.rating)===value?"true":"false");
+    });
+  }
+  function stars(value){return "★".repeat(value)+"☆".repeat(5-value)}
+  async function loadReviews(){
+    const list=$("reviews-list");
+    try{
+      const [{data:ratings,error:ratingError},{data:reviews,error:reviewError},{data:mine,error:mineError}]=await Promise.all([
+        sb.from("bb_reviews").select("rating"),
+        sb.from("bb_reviews").select("nickname,rating,comment,created_at,updated_at").order("updated_at",{ascending:false}).limit(8),
+        sb.from("bb_reviews").select("nickname,rating,comment").eq("user_id",userId).maybeSingle()
+      ]);
+      if(ratingError)throw ratingError;if(reviewError)throw reviewError;if(mineError)throw mineError;
+      const count=(ratings||[]).length;
+      const average=count?(ratings.reduce((sum,item)=>sum+item.rating,0)/count):0;
+      $("review-average").textContent=count?average.toFixed(1):"—";
+      $("review-average-stars").textContent=count?stars(Math.round(average)):"☆☆☆☆☆";
+      $("review-count").textContent=count===1?"1 review":`${count} reviews`;
+      if(mine){$("review-name").value=mine.nickname;$("review-comment").value=mine.comment||"";setReviewRating(mine.rating)}
+      list.innerHTML="";
+      if(!reviews?.length){list.innerHTML='<p class="reviews-empty">No reviews yet. Be the first to rate Brainrot Battle!</p>';return}
+      reviews.forEach(review=>{
+        const card=document.createElement("article");card.className="review-card";
+        const top=document.createElement("div");top.className="review-card-top";
+        const name=document.createElement("span");name.className="review-card-name";name.textContent=review.nickname;
+        const rating=document.createElement("span");rating.className="review-card-stars";rating.textContent=stars(review.rating);
+        top.append(name,rating);card.appendChild(top);
+        const date=document.createElement("div");date.className="review-card-date";
+        const stamp=review.updated_at||review.created_at;date.textContent=stamp?new Date(stamp).toLocaleDateString():"";card.appendChild(date);
+        if(review.comment){const comment=document.createElement("p");comment.className="review-card-comment";comment.textContent=review.comment;card.appendChild(comment)}
+        list.appendChild(card);
+      });
+    }catch(error){
+      console.error("Could not load reviews:",error);
+      list.innerHTML='<p class="reviews-empty">Community reviews are temporarily unavailable.</p>';
+    }
+  }
+  async function submitReview(event){
+    event.preventDefault();
+    if(!sb||!userId){toast("Please wait for the game to connect.");return}
+    const nickname=$("review-name").value.trim().replace(/\s+/g," ");
+    const comment=$("review-comment").value.trim();
+    if(nickname.length<2||nickname.length>18){toast("Nickname must be 2–18 characters.");return}
+    if(!selectedReviewRating){toast("Please choose a star rating first.");return}
+    $("submit-review").disabled=true;
+    try{
+      const {error}=await sb.from("bb_reviews").upsert({user_id:userId,nickname,rating:selectedReviewRating,comment,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+      if(error)throw error;
+      toast("Thanks! Your review is live.");
+      await loadReviews();
+    }catch(error){console.error(error);toast("Could not save review: "+error.message)}
+    finally{$("submit-review").disabled=false}
+  }
+
   const ACTIVE_ROOM_KEY="brainrot_active_room";
   async function findActiveMembership(){
     const {data,error}=await sb.from("bb_players").select("room_id,nickname,generation,score").eq("user_id",userId);
