@@ -29,6 +29,7 @@
         </div>
         <div class="micro-proof"><span>⚡ 10 questions</span><span>👥 Up to 12 players</span><span>⏱️ 15 seconds each</span></div>
       </div>
+
       <div class="hero-art" aria-hidden="true">
         <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
         <div class="float-card card-top">💀 NO CAP</div>
@@ -36,6 +37,7 @@
         <div class="float-card card-bottom">SLAY OR FAIL ✨</div>
         <div class="spark spark-one">✦</div><div class="spark spark-two">✧</div>
       </div>
+
       <div class="home-forms">
         <form id="profile-form" class="panel profile-panel">
           <div class="panel-heading"><div><div class="eyebrow">PLAYER SETUP</div><h2>Choose your fighter</h2></div><span class="step">01 / 02</span></div>
@@ -49,11 +51,13 @@
           </label>
           <p class="hint">Generation labels are just for fun. Everyone can play on either side.</p>
         </form>
+
         <section id="create-panel" class="panel action-panel hidden">
           <div class="eyebrow">HOST A GAME</div><h2>Start the chaos.</h2>
           <p>Create a private room and invite your group.</p>
           <button id="create-room" class="btn btn-primary full">Create private room</button>
         </section>
+
         <section id="join-panel" class="panel action-panel hidden">
           <div class="eyebrow">JOIN YOUR FRIENDS</div><h2>Got a room code?</h2>
           <p>Enter the six-character code from your host.</p>
@@ -61,20 +65,39 @@
           <button id="join-room" class="btn btn-primary full">Join battle</button>
         </section>
       </div>
+
       <section class="solo-launch panel">
-        <div class="community-heading"><div><div class="eyebrow">PLAY YOUR WAY</div><h2>Solo Practice 🧠</h2><p class="community-subtitle">10 randomly mixed questions across every category and difficulty. Practice as often as you like.</p></div><div class="rating-summary"><strong>SOLO</strong><small>10 questions</small></div></div>
+        <div class="community-heading">
+          <div><div class="eyebrow">PLAY YOUR WAY</div><h2>Solo Practice 🧠</h2><p class="community-subtitle">10 randomly mixed questions across every category and difficulty. Practice as often as you like.</p></div>
+          <div class="rating-summary"><strong>SOLO</strong><small>10 questions</small></div>
+        </div>
         <button id="start-solo" class="btn btn-primary">Start solo practice ↗</button>
         <p class="hint">Your completed practice rounds add XP and count toward total battles. They do not change your win streak.</p>
       </section>
 
       <section class="progression-panel panel">
-        <div class="community-heading"><div><div class="eyebrow">COME BACK TOMORROW</div><h2>Daily challenge ⚡</h2><p class="community-subtitle">10 fresh questions. One shared challenge for everyone, every day.</p></div><div class="rating-summary"><strong id="daily-date-label">TODAY</strong><small>India time</small></div></div>
+        <div class="community-heading">
+          <div><div class="eyebrow">COME BACK TOMORROW</div><h2>Daily challenge ⚡</h2><p class="community-subtitle">10 fresh questions. One shared challenge for everyone, every day.</p></div>
+          <div class="rating-summary"><strong id="daily-date-label">TODAY</strong><small>India time</small></div>
+        </div>
         <div class="progression-grid">
-          <div><div class="eyebrow">YOUR PLAYER STATS</div><div class="stat-row"><span>⭐ XP</span><b id="stat-xp">0</b></div><div class="stat-row"><span>🔥 Current streak</span><b id="stat-streak">0</b></div><div class="stat-row"><span>🏆 Best streak</span><b id="stat-best">0</b></div><div class="stat-row"><span>🎮 Battles won</span><b id="stat-wins">0</b></div></div>
-          <div><div class="eyebrow">YOUR TITLES</div><div id="achievement-list" class="achievement-list"><span class="achievement-locked">Play to unlock achievements</span></div></div>
+          <div>
+            <div class="eyebrow">YOUR PLAYER STATS</div>
+            <div class="stat-row"><span>⭐ XP</span><b id="stat-xp">0</b></div>
+            <div class="stat-row"><span>🔥 Current streak</span><b id="stat-streak">0</b></div>
+            <div class="stat-row"><span>🏆 Best streak</span><b id="stat-best">0</b></div>
+            <div class="stat-row"><span>🎮 Battles won</span><b id="stat-wins">0</b></div>
+          </div>
+          <div>
+            <div class="eyebrow">YOUR TITLES</div>
+            <div id="achievement-list" class="achievement-list"><span class="achievement-locked">Play to unlock achievements</span></div>
+          </div>
         </div>
         <button id="start-daily" class="btn btn-primary">Play today's challenge ↗</button>
-        <div class="daily-leaderboard"><div class="reviews-list-heading"><h3>Today's leaderboard</h3><span>Top scores</span></div><div id="daily-leaderboard-list" class="daily-leaderboard-list"><p class="empty">Loading today's scores…</p></div></div>
+        <div class="daily-leaderboard">
+          <div class="reviews-list-heading"><h3>Today's leaderboard</h3><span>Top scores</span></div>
+          <div id="daily-leaderboard-list" class="daily-leaderboard-list"><p class="empty">Loading today's scores…</p></div>
+        </div>
       </section>
 
       <section id="community-reviews" class="community-panel panel">
@@ -85,9 +108,16 @@
         <form id="review-form" class="review-form">
           <div class="review-form-top">
             <label>Your nickname<input id="review-name" maxlength="18" minlength="2" placeholder="e.g. Meme Lord" required></label>
-            <div class="rating-picker"><span>Your rating</span><div id="rating-stars" class="rating-stars" role="group" aria-label="Choose a star rating">
-              <button type="button" data-rating="1" aria-label="1 star">★</button><button type="button" data-rating="2" aria-label="2 stars">★</button><button type="button" data-rating="3" aria-label="3 stars">★</button><button type="button" data-rating="4" aria-label="4 stars">★</button><button type="button" data-rating="5" aria-label="5 stars">★</button>
-            </div></div>
+            <div class="rating-picker">
+              <span>Your rating</span>
+              <div id="rating-stars" class="rating-stars" role="group" aria-label="Choose a star rating">
+                <button type="button" data-rating="1" aria-label="1 star">★</button>
+                <button type="button" data-rating="2" aria-label="2 stars">★</button>
+                <button type="button" data-rating="3" aria-label="3 stars">★</button>
+                <button type="button" data-rating="4" aria-label="4 stars">★</button>
+                <button type="button" data-rating="5" aria-label="5 stars">★</button>
+              </div>
+            </div>
           </div>
           <label class="review-comment-label">Your feedback <span>(optional, up to 500 characters)</span><textarea id="review-comment" maxlength="500" rows="3" placeholder="What was fun? What should we improve?"></textarea></label>
           <div class="review-submit-row"><p class="hint">One review per player account. You can update it anytime.</p><button id="submit-review" class="btn btn-primary" type="submit">Post review ↗</button></div>
@@ -95,53 +125,142 @@
         <div class="reviews-list-heading"><h3>What players are saying</h3><span>Latest reviews</span></div>
         <div id="reviews-list" class="reviews-list"><p class="empty">Loading community reviews…</p></div>
       </section>
+
       <p class="fine-print">A free community game • No downloads • Play in your browser</p>
     </section>
 
     <section id="screen-lobby" class="screen hidden">
-      <div class="screen-heading"><div><div class="eyebrow">THE PARTY IS FORMING</div><h1>Battle lobby</h1><p>Get your crew in here. The host starts when everyone's ready.</p></div><span id="lobby-status" class="status-chip">WAITING</span></div>
+      <div class="screen-heading">
+        <div><div class="eyebrow">THE PARTY IS FORMING</div><h1>Battle lobby</h1><p>Get your crew in here. The host starts when everyone's ready.</p></div>
+        <span id="lobby-status" class="status-chip">WAITING</span>
+      </div>
       <div class="lobby-code panel">
         <div><div class="eyebrow">YOUR ROOM CODE</div><div id="room-code" class="room-code">------</div><p>Share this code with your friends</p></div>
         <button id="copy-invite" class="btn btn-ghost">Copy invite link ↗</button>
       </div>
       <div class="team-grid">
-        <div class="team-card genz-card"><div class="team-title"><span>💚</span><div><h2>GEN Z</h2><small>THE TREND SETTERS</small></div><b id="genz-count">0</b></div><div id="genz-players" class="player-list"><p class="empty">Waiting for players…</p></div></div>
-        <div class="team-card mill-card"><div class="team-title"><span>💜</span><div><h2>MILLENNIALS</h2><small>THE ORIGINAL MEMERS</small></div><b id="mill-count">0</b></div><div id="mill-players" class="player-list"><p class="empty">Waiting for players…</p></div></div>
+        <div class="team-card genz-card">
+          <div class="team-title"><span>💚</span><div><h2>GEN Z</h2><small>THE TREND SETTERS</small></div><b id="genz-count">0</b></div>
+          <div id="genz-players" class="player-list"><p class="empty">Waiting for players…</p></div>
+        </div>
+        <div class="team-card mill-card">
+          <div class="team-title"><span>💜</span><div><h2>MILLENNIALS</h2><small>THE ORIGINAL MEMERS</small></div><b id="mill-count">0</b></div>
+          <div id="mill-players" class="player-list"><p class="empty">Waiting for players…</p></div>
+        </div>
       </div>
       <div id="spectator-list" class="spectators"></div>
       <div class="lobby-bottom"><p id="lobby-message" class="hint">At least 2 players are needed to start.</p><button id="start-game" class="btn btn-primary" disabled>Start battle ⚡</button></div>
       <button id="leave-room" class="text-button">Leave room</button>
     </section>
 
+    <!-- MULTIPLAYER -->
     <section id="screen-game" class="screen hidden">
-      <div class="game-top"><span id="round-label" class="eyebrow">ROUND 01 / 10</span><div class="timer-wrap"><div id="timer-ring" class="timer-ring"><span id="timer">15</span></div></div><span class="score-pill">⭐ <b id="my-score">0</b></span></div>
+      <div class="game-top">
+        <span id="round-label" class="eyebrow">ROUND 01 / 10</span>
+        <div class="timer-wrap"><div id="timer-ring" class="timer-ring"><span id="timer">15</span></div></div>
+        <span class="score-pill">⭐ <b id="my-score">0</b></span>
+      </div>
       <div class="progress-track"><div id="question-progress"></div></div>
-      <div class="question-card panel"><div id="question-category" class="category-chip">MEME CULTURE</div><h1 id="question-text">Question goes here</h1><div id="answer-grid" class="answer-grid"></div><p id="answer-feedback" class="feedback" aria-live="polite"></p></div>
-      <div class="live-scoreboard"><div><span class="dot genz-dot"></span> Gen Z <b id="game-genz-score">0</b></div><div><span class="dot mill-dot"></span> Millennials <b id="game-mill-score">0</b></div><span id="answer-count" class="answer-count">0 answered</span></div>
+      <div class="question-card panel">
+        <div id="question-category" class="category-chip">MEME CULTURE</div>
+        <h1 id="question-text">Question goes here</h1>
+        <div id="answer-grid" class="answer-grid"></div>
+        <p id="answer-feedback" class="feedback" aria-live="polite"></p>
+
+        <div class="learning-tools">
+          <div class="learning-actions">
+            <button id="game-hint-button" class="hint-action" type="button" disabled>💡 Reveal hint 1 / 3</button>
+            <span class="learning-label">Hints are optional</span>
+            <button id="game-learn-button" class="hint-action" type="button" disabled>🧠 Learn from this answer</button>
+          </div>
+          <p id="game-hint-text" class="hint-text" aria-live="polite"></p>
+          <div id="game-explanation" class="learning-explanation hidden">
+            <strong>What you should learn</strong>
+            <p id="game-explanation-text"></p>
+            <strong>Option explanations</strong>
+            <ul id="game-option-explanations"></ul>
+          </div>
+        </div>
+      </div>
+      <div class="live-scoreboard">
+        <div><span class="dot genz-dot"></span> Gen Z <b id="game-genz-score">0</b></div>
+        <div><span class="dot mill-dot"></span> Millennials <b id="game-mill-score">0</b></div>
+        <span id="answer-count" class="answer-count">0 answered</span>
+      </div>
       <p id="waiting-copy" class="waiting-copy"></p>
     </section>
 
+    <!-- DAILY CHALLENGE -->
     <section id="screen-daily" class="screen hidden">
-      <div class="screen-heading"><div><div class="eyebrow">DAILY CHALLENGE</div><h1>Today's brain test</h1><p id="daily-progress-label">Question 1 of 10</p></div><span class="status-chip">DAILY</span></div>
+      <div class="screen-heading">
+        <div><div class="eyebrow">DAILY CHALLENGE</div><h1>Today's brain test</h1><p id="daily-progress-label">Question 1 of 10</p></div>
+        <span class="status-chip">DAILY</span>
+      </div>
       <div class="progress-track"><div id="daily-progress"></div></div>
-      <div class="question-card panel"><div id="daily-category" class="category-chip">LOADING</div><h1 id="daily-question">Loading today's challenge…</h1><div id="daily-options" class="answer-grid"></div><p id="daily-feedback" class="feedback" aria-live="polite"></p></div>
+      <div class="question-card panel">
+        <div id="daily-category" class="category-chip">LOADING</div>
+        <h1 id="daily-question">Loading today's challenge…</h1>
+        <div id="daily-options" class="answer-grid"></div>
+        <p id="daily-feedback" class="feedback" aria-live="polite"></p>
+
+        <div class="learning-tools">
+          <div class="learning-actions">
+            <button id="daily-hint-button" class="hint-action" type="button" disabled>💡 Reveal hint 1 / 3</button>
+            <span class="learning-label">Hints are optional</span>
+            <button id="daily-learn-button" class="hint-action" type="button" disabled>🧠 Learn from this answer</button>
+          </div>
+          <p id="daily-hint-text" class="hint-text" aria-live="polite"></p>
+          <div id="daily-explanation" class="learning-explanation hidden">
+            <strong>What you should learn</strong>
+            <p id="daily-explanation-text"></p>
+            <strong>Option explanations</strong>
+            <ul id="daily-option-explanations"></ul>
+          </div>
+        </div>
+      </div>
       <div class="lobby-bottom"><p id="daily-score-label" class="hint">Score: 0</p><button id="daily-next" class="btn btn-primary" disabled>Next question →</button></div>
       <button id="daily-exit" class="text-button">Back to home</button>
     </section>
+
     <section id="screen-daily-results" class="screen hidden">
       <div class="results-hero"><div class="eyebrow">DAILY CHALLENGE COMPLETE</div><div class="winner-emoji">⚡</div><h1 id="daily-final-score">0 / 10</h1><p id="daily-final-copy">Come back tomorrow for a new challenge.</p></div>
       <div class="panel mvp-panel"><div class="eyebrow">YOUR DAILY RESULT</div><h2 id="daily-final-xp">+0 XP</h2><p>Your score is on today's leaderboard.</p></div>
       <button id="daily-back-home" class="btn btn-primary full">Back to home</button>
     </section>
 
+    <!-- SOLO PRACTICE -->
     <section id="screen-solo" class="screen hidden">
-      <div class="screen-heading"><div><div class="eyebrow">SOLO PRACTICE</div><h1>Train your brain</h1><p id="solo-progress-label">Question 1 of 10</p></div><span class="status-chip">PRACTICE</span></div>
+      <div class="screen-heading">
+        <div><div class="eyebrow">SOLO PRACTICE</div><h1>Train your brain</h1><p id="solo-progress-label">Question 1 of 10</p></div>
+        <span class="status-chip">PRACTICE</span>
+      </div>
       <div class="progress-track"><div id="solo-progress"></div></div>
       <div class="game-top"><span class="eyebrow" id="solo-round-label">ROUND 01 / 10</span><span class="score-pill">⭐ <b id="solo-score">0</b></span></div>
-      <div class="question-card panel"><div id="solo-category" class="category-chip">LOADING</div><h1 id="solo-question">Loading your question…</h1><div id="solo-options" class="answer-grid"></div><p id="solo-feedback" class="feedback" aria-live="polite"></p></div>
+      <div class="question-card panel">
+        <div id="solo-category" class="category-chip">LOADING</div>
+        <h1 id="solo-question">Loading your question…</h1>
+        <div id="solo-options" class="answer-grid"></div>
+        <p id="solo-feedback" class="feedback" aria-live="polite"></p>
+
+        <div class="learning-tools">
+          <div class="learning-actions">
+            <button id="solo-hint-button" class="hint-action" type="button" disabled>💡 Reveal hint 1 / 3</button>
+            <span class="learning-label">Hints are optional</span>
+            <button id="solo-learn-button" class="hint-action" type="button" disabled>🧠 Learn from this answer</button>
+          </div>
+          <p id="solo-hint-text" class="hint-text" aria-live="polite"></p>
+          <div id="solo-explanation" class="learning-explanation hidden">
+            <strong>What you should learn</strong>
+            <p id="solo-explanation-text"></p>
+            <strong>Option explanations</strong>
+            <ul id="solo-option-explanations"></ul>
+          </div>
+        </div>
+      </div>
       <div class="lobby-bottom"><p class="hint">Mixed categories • Mixed difficulty</p><button id="solo-next" class="btn btn-primary" disabled>Next question →</button></div>
       <button id="solo-exit" class="text-button">Exit practice</button>
     </section>
+
     <section id="screen-solo-results" class="screen hidden">
       <div class="results-hero"><div class="eyebrow">PRACTICE ROUND COMPLETE</div><div class="winner-emoji">🧠</div><h1 id="solo-final-score">0 / 10</h1><p id="solo-final-copy">Nice run. Keep sharpening your brainrot knowledge.</p></div>
       <div class="panel mvp-panel"><div class="eyebrow">XP EARNED</div><h2 id="solo-final-xp">+0 XP</h2><p id="solo-final-detail">Your player progress has been updated.</p></div>
