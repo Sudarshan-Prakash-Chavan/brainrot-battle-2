@@ -7,6 +7,11 @@
   let dailyQuestions=[],dailyIndex=0,dailyScore=0,dailyCorrect=0,dailyDone=false;
   let soloSessionId=null,soloQuestions=[],soloIndex=0,soloScore=0,soloCorrect=0,soloAnswered=false;
   let presenceTimer=null;
+  const learning={
+    game:{id:null,mode:'multiplayer',context:{},hints:[],level:0},
+    daily:{id:null,mode:'daily',context:{},hints:[],level:0},
+    solo:{id:null,mode:'solo',context:{},hints:[],level:0}
+  };
   const isConfigured = () => cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR-PROJECT") && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_ANON_KEY.includes("YOUR_SUPABASE");
   function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");clearTimeout(toastHandle);toastHandle=setTimeout(()=>el.classList.remove("show"),2800)}
   function show(name){screens.forEach(s=>$("screen-"+s).classList.toggle("hidden",s!==name))}
@@ -19,6 +24,7 @@
     $("leave-room").onclick=leaveOrCloseRoom; $("rematch").onclick=rematch;
     $("share-result").onclick=shareResult; $("back-home").onclick=leaveRoom;
     $("rate-game").onclick=async()=>{await leaveRoom();$("community-reviews").scrollIntoView({behavior:"smooth",block:"start"})};
+    $("game-hint-button").onclick=()=>revealHint("game");$("daily-hint-button").onclick=()=>revealHint("daily");$("solo-hint-button").onclick=()=>revealHint("solo");
     $("start-daily").onclick=startDailyChallenge;$("daily-next").onclick=nextDailyQuestion;
     $("start-solo").onclick=startSoloPractice;$("solo-next").onclick=nextSoloQuestion;$("solo-exit").onclick=exitSoloPractice;$("solo-play-again").onclick=startSoloPractice;$("solo-home").onclick=()=>{show("home");loadProgress()};$("daily-exit").onclick=()=>{show("home")};$("daily-back-home").onclick=()=>{show("home")};
     $("review-form").addEventListener("submit",submitReview);
@@ -155,6 +161,47 @@
     }
     return false;
   }
+  function resetLearning(prefix,questionId,mode,context={}){
+    const state=learning[prefix];state.id=questionId;state.mode=mode;state.context=context;state.hints=[];state.level=0;
+    $(prefix+"-hint-text").textContent="";$(prefix+"-hint-button").disabled=!questionId;
+    $(prefix+"-hint-button").textContent="💡 Reveal hint 1 / 3";
+    $(prefix+"-explanation").classList.add("hidden");
+    $(prefix+"-explanation-text").textContent="";$(prefix+"-option-explanations").innerHTML="";
+  }
+  async function requestLearning(prefix,action){
+    const state=learning[prefix];
+    if(!state.id){toast("Learning content is not available for this question.");return null}
+    const args={
+      p_mode:state.mode,
+      p_question_id:state.id,
+      p_room_id:state.context.room_id||null,
+      p_question_index:state.context.question_index,
+      p_session_id:state.context.session_id||null
+    };
+    const rpcName=action==="hint"?"bb_get_learning_hints":"bb_get_learning_explanation";
+    const {data,error}=await sb.rpc(rpcName,args);
+    if(error){console.warn("Learning content:",error);toast(error.message||"Learning content is temporarily unavailable.");return null}
+    return data;
+  }
+  async function revealHint(prefix){
+    const state=learning[prefix];if(!state.id||state.level>=3)return;
+    const button=$(prefix+"-hint-button");button.disabled=true;
+    const data=await requestLearning(prefix,"hint");
+    if(data?.hints?.length===3){state.hints=data.hints;const hint=state.hints[state.level];state.level++;
+      $(prefix+"-hint-text").textContent=`Hint ${state.level}: ${hint}`;
+      button.textContent=state.level>=3?"All hints revealed":"💡 Reveal hint "+(state.level+1)+" / 3";
+      button.disabled=state.level>=3;
+    }else button.disabled=false;
+  }
+  async function showLearning(prefix){
+    const hintButton=$(prefix+"-hint-button");
+    if(hintButton){hintButton.disabled=true;hintButton.textContent="Hints closed";}
+    const data=await requestLearning(prefix,"learn");if(!data)return;
+    $(prefix+"-explanation-text").textContent=(data.explanation||"")+(data.correct_answer?" Correct answer: "+data.correct_answer+".":"");
+    const list=$(prefix+"-option-explanations");list.innerHTML="";
+    (data.option_explanations||[]).forEach((item,index)=>{const li=document.createElement("li");li.textContent=String.fromCharCode(65+index)+". "+item;list.appendChild(li)});
+    $(prefix+"-explanation").classList.remove("hidden");
+  }
   function readProfile(){
     const nickname=$("nickname").value.trim().replace(/\s+/g," ");
     if(nickname.length<2){toast("Choose a nickname with at least 2 characters.");return null}
@@ -268,6 +315,7 @@
     const {data:q,error}=await sb.rpc("bb_get_question",{p_room_id:room.id,p_question_index:currentQuestion});
     if(error){toast("Could not load question: "+error.message);return}
     $("question-category").textContent=q.category;$("question-text").textContent=q.prompt;
+    resetLearning("game",q.question_id,"multiplayer",{room_id:room.id,question_index:currentQuestion});
     q.options.forEach((answer,index)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+index)+".  "+answer;b.onclick=()=>submitAnswer(index,b);$("answer-grid").appendChild(b)});
     const started=new Date(room.question_started_at).getTime();
     seconds=Math.max(0,15-Math.floor((Date.now()-started)/1000));
@@ -283,10 +331,11 @@
     if(error){toast("Could not submit answer: "+error.message);return}
     button.classList.add(data?.is_correct?"correct":"incorrect");
     $("answer-feedback").textContent=data?.is_correct?`🔥 Correct! +${data.points} points`:"Not quite — next one!";
+    await showLearning("game");
     $("waiting-copy").textContent="Answer locked. Waiting for the next question…";
     await updateGameScores();
   }
-  function lockAnswers(message){answered=true;[...$("answer-grid").children].forEach(b=>b.disabled=true);$("answer-feedback").textContent=message;$("waiting-copy").textContent="Waiting for the next question…"}
+  function lockAnswers(message){answered=true;[...$("answer-grid").children].forEach(b=>b.disabled=true);const hintButton=$("game-hint-button");if(hintButton){hintButton.disabled=true;hintButton.textContent="Hints closed";}$("answer-feedback").textContent=message;$("waiting-copy").textContent="Waiting for the next question…"}
   async function updateGameScores(){
     const {data,error}=await sb.from("bb_players").select("*").eq("room_id",room.id);
     if(error)return;players=data||[];
@@ -368,11 +417,12 @@
     dailyDone=false;profile=profile||{};profile.nickname=nickname;show("daily");renderDailyQuestion();
   }
   function renderDailyQuestion(){
-    const q=dailyQuestions[dailyIndex];if(!q)return;$("daily-progress-label").textContent=`Question ${dailyIndex+1} of 10`;$("daily-progress").style.width=((dailyIndex+1)*10)+"%";$("daily-category").textContent=`${q.category} • ${q.difficulty.toUpperCase()}`;$("daily-question").textContent=q.prompt;$("daily-options").innerHTML="";$("daily-feedback").textContent="";$("daily-next").disabled=true;$("daily-next").textContent=dailyIndex===9?"Finish challenge ↗":"Next question →";q.options.forEach((a,i)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+i)+".  "+a;b.onclick=()=>submitDailyAnswer(i,b);$("daily-options").appendChild(b)});$("daily-score-label").textContent=`Score: ${dailyScore}`;
+    const q=dailyQuestions[dailyIndex];if(!q)return;resetLearning("daily",q.question_id,"daily",{question_index:dailyIndex});$("daily-progress-label").textContent=`Question ${dailyIndex+1} of 10`;$("daily-progress").style.width=((dailyIndex+1)*10)+"%";$("daily-category").textContent=`${q.category} • ${q.difficulty.toUpperCase()}`;$("daily-question").textContent=q.prompt;$("daily-options").innerHTML="";$("daily-feedback").textContent="";$("daily-next").disabled=true;$("daily-next").textContent=dailyIndex===9?"Finish challenge ↗":"Next question →";q.options.forEach((a,i)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+i)+".  "+a;b.onclick=()=>submitDailyAnswer(i,b);$("daily-options").appendChild(b)});$("daily-score-label").textContent=`Score: ${dailyScore}`;
   }
   async function submitDailyAnswer(index,button){
     [...$("daily-options").children].forEach(b=>b.disabled=true);const {data,error}=await sb.rpc("bb_submit_daily_answer",{p_question_index:dailyIndex,p_selected:index,p_nickname:profile.nickname});if(error){toast(error.message);[...$("daily-options").children].forEach(b=>b.disabled=false);return}
     if(data.is_correct){button.classList.add("daily-option-correct");dailyScore+=data.points;dailyCorrect++;$("daily-feedback").textContent="🔥 Correct! +100 points"}else{$("daily-feedback").textContent="Not quite — keep going!"}
+    await showLearning("daily");
     $("daily-score-label").textContent=`Score: ${dailyScore}`;$("daily-next").disabled=false;if(dailyIndex===9){dailyDone=true;$("daily-next").textContent="See results ↗"}
   }
   async function nextDailyQuestion(){
@@ -402,6 +452,7 @@
     $("solo-progress").style.width=((soloIndex+1)*10)+"%";
     $("solo-category").textContent=`${q.category} • ${String(q.difficulty).toUpperCase()}`;
     $("solo-question").textContent=q.prompt;$("solo-options").innerHTML="";$("solo-feedback").textContent="";
+    resetLearning("solo",q.question_id,"solo",{session_id:soloSessionId,question_index:soloIndex});
     $("solo-next").disabled=true;$("solo-next").textContent=soloIndex===9?"See results ↗":"Next question →";
     $("solo-score").textContent=soloScore;
     q.options.forEach((answer,index)=>{const b=document.createElement("button");b.className="answer-btn";b.textContent=String.fromCharCode(65+index)+".  "+answer;b.onclick=()=>submitSoloAnswer(index,b);$("solo-options").appendChild(b)});
@@ -412,6 +463,7 @@
     if(error){soloAnswered=false;[...$("solo-options").children].forEach(b=>b.disabled=false);toast("Could not submit answer: "+error.message);return}
     if(data.is_correct){button.classList.add("correct");soloScore=data.total_score;soloCorrect=data.correct_count;$("solo-feedback").textContent="🔥 Correct! +100 points"}
     else{$("solo-feedback").textContent="Not quite — keep going!";soloScore=data.total_score;soloCorrect=data.correct_count}
+    await showLearning("solo");
     $("solo-score").textContent=soloScore;$("solo-next").disabled=false;
     if(data.complete){$("solo-next").textContent="See results ↗";soloCompleted=true}
   }
